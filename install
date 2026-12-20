@@ -1,0 +1,47 @@
+#!/bin/sh
+
+# Install run-sackboy-run-tools for the current user.
+#
+#   ./install            link bin/* into ~/.local/bin
+#   ./install --remove   remove those links
+
+set -eu
+
+SRC="$(cd "$(dirname "$0")" && pwd)"
+BIN="$HOME/.local/bin"
+
+case "${1:-}" in
+    '') ;;
+    --remove)
+        for f in "$SRC"/bin/*; do
+            l="$BIN/${f##*/}"
+            if [ "$(readlink "$l" 2>/dev/null)" = "$f" ]; then rm -f "$l"; fi
+        done
+        exit 0
+        ;;
+    --help | -h)
+        sed -n '3,/^$/p' "$0" | sed 's/^# \{0,1\}//'
+        exit 0
+        ;;
+    *)
+        echo "install: unknown option $1 (try --help)" >&2
+        exit 2
+        ;;
+esac
+
+mkdir -p "$BIN"
+for f in "$SRC"/bin/*; do
+    [ -f "$f" ] || continue
+    l="$BIN/${f##*/}"
+    if [ -e "$l" ] && [ ! -L "$l" ]; then
+        echo "skipped: $l exists and is not a link"
+        continue
+    fi
+    ln -sfn "$f" "$l"
+    echo "linked: $l"
+done
+
+case ":$PATH:" in
+    *":$BIN:"*) ;;
+    *) echo "NOTE: $BIN is not on PATH. Add it to your shell profile." ;;
+esac

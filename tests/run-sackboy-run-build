@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Smoke tests for run-sackboy-run-build and run-sackboy-run-install.
+set -euo pipefail
+
+src=$(cd "$(dirname "$0")/.." && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+fail() {
+    echo "FAIL: $*" >&2
+    exit 1
+}
+
+"$src/bin/run-sackboy-run-build" -h >/dev/null
+"$src/bin/run-sackboy-run-install" -h >/dev/null
+
+touch "$tmp/a.apk" "$tmp/m.obb" "$tmp/p.obb"
+if "$src/bin/run-sackboy-run-install" "$tmp/a.apk" "$tmp/m.obb" "$tmp/p.obb" 2>/dev/null; then
+    fail 'accepted wrong OBB hashes'
+fi
+
+cat >"$tmp/adb" <<'END'
+#!/bin/sh
+printf '%s\n' "$*" >>"$FAKE_ADB_LOG"
+END
+chmod +x "$tmp/adb"
+
+export ADB=$tmp/adb FAKE_ADB_LOG=$tmp/adb.log
+"$src/bin/run-sackboy-run-install" --skip-hash "$tmp/a.apk" "$tmp/m.obb" "$tmp/p.obb"
+grep -q 'install -r --user 0' "$tmp/adb.log" || fail 'missing adb install call'
+grep -q 'main.25.com.playstation.runsackboyrun.obb' "$tmp/adb.log" || fail 'missing main OBB push'
+grep -q 'patch.42.com.playstation.runsackboyrun.obb' "$tmp/adb.log" || fail 'missing patch OBB push'
+echo ok

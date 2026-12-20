@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# run-sackboy-run-build: build and package the ARM64 Android APK from KLM-corporation/run-sackboy-run-arm64 on Linux.
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+run-sackboy-run-build --repo DIR --game APK_OR_DIR --out OUT.apk [--keystore KEY.jks] [--skip-build]
+run-sackboy-run-build -h
+
+Cross-compiles libRSBR.so (arm64-v8a, 16 KB page aligned) from a clone of
+KLM-corporation/run-sackboy-run-arm64, patches your own Sony-signed v1.0.4 APK
+(manifest + TelephonyManager.getDeviceId fix), aligns and signs the output APK.
+
+Environment:
+  ANDROID_NDK_HOME  Android NDK path (auto-detected under ANDROID_HOME or ~/applications/unity)
+  ANDROID_HOME      Android SDK path (for build-tools: zipalign, apksigner)
+  CMAKE             cmake binary (default: cmake on PATH or SDK cmake)
+EOF
+}
+
+die() {
+    printf 'run-sackboy-run-build: %s\n' "$*" >&2
+    exit 1
+}
+
+find_sdk_tool() {
+    local name=$1
+    if command -v "$name" >/dev/null 2>&1; then
+        command -v "$name"
+        return
+    fi
+    local root p
+    for root in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "$HOME/applications/android-sdk" "$HOME/Android/Sdk"; do
+        [[ -n $root ]] || continue
+        for p in "$root"/build-tools/*/"$name"; do
+            if [[ -x $p ]]; then
+                printf '%s\n' "$p"
+                return
+            fi
+        done
+    done
+    die "$name not found: put Android build-tools on PATH or set ANDROID_HOME"
+}
+
+find_ndk() {
+    local d
+    for d in "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}"; do
+        [[ -n $d && -f "$d/build/cmake/android.toolchain.cmake" ]] && {
+            printf '%s\n' "$d"
+            return
+        }
+    done
+    for d in "$HOME"/applications/unity/editors/*/Editor/Data/PlaybackEngines/AndroidPlayer/NDK \
+        "${ANDROID_HOME:-$HOME/applications/android-sdk}"/ndk/* \
+        "$HOME"/Android/Sdk/ndk/*; do
+        if [[ -f "$d/build/cmake/android.toolchain.cmake" ]]; then
+            printf '%s\n' "$d"
+            return
+        fi
+    done
+    die "Android NDK not found: set ANDROID_NDK_HOME"
+}
+
+find_cmake() {
+    if [[ -n ${CMAKE:-} && -x $CMAKE ]]; then
+        printf '%s\n' "$CMAKE"
+        return
+    fi
+    if command -v cmake >/dev/null 2>&1; then
+        command -v cmake
+        return
+    fi
+    local p
+    for p in "$HOME"/applications/unity/editors/*/Editor/Data/PlaybackEngines/AndroidPlayer/SDK/cmake/*/bin/cmake \
+        "${ANDROID_HOME:-$HOME/applications/android-sdk}"/cmake/*/bin/cmake; do
+        if [[ -x $p ]]; then
+            printf '%s\n' "$p"
+            return
+        fi
+    done
+    die "cmake not found: install cmake or set CMAKE"
+}
+
+repo=""
+game=""
+out=""
+keystore="${XDG_DATA_HOME:-$HOME/.local/share}/run-sackboy-run-tools/key.jks"
+skip_build=0
+
+while (($#)); do
+    case $1 in
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        --repo)
+            (($# >= 2)) || die "missing argument for $1"
+            repo=$2
+            shift 2
+            ;;
+        --game)
+            (($# >= 2)) || die "missing argument for $1"
+            game=$2
+            shift 2
+            ;;
+        --out | -o)
+            (($# >= 2)) || die "missing argument for $1"
+            out=$2
+            shift 2
+            ;;
+        --keystore)
+            (($# >= 2)) || die "missing argument for $1"
+            keystore=$2
+            shift 2
+            ;;
+        --skip-build)
+            skip_build=1
+            shift
+            ;;
+        *)
+            die "unknown argument: $1"
+            ;;
+    esac
+done
+
+[[ -n $repo && -n $game && -n $out ]] || {
+    usage >&2
+    exit 2
+}
+[[ -f "$repo/CMakeLists.txt" ]] || die "not a run-sackboy-run-arm64 clone: $repo"
+[[ -e $game ]] || die "game APK or folder not found: $game"
+
+ndk=$(find_ndk)
+zipalign=$(find_sdk_tool zipalign)
+apksigner=$(find_sdk_tool apksigner)
+sdk_root=$(cd "$(dirname "$zipalign")/../.." && pwd)
+lib64=""
+[[ -d "$sdk_root/platform-tools/lib64" ]] && lib64="$sdk_root/platform-tools/lib64"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+python3 -I "$repo/tools/import_game.py" "$game" "$work"
+
+if ((! skip_build)); then
+    cmake_bin=$(find_cmake)
+    gen_args=()
+    if command -v ninja >/dev/null 2>&1; then
+        gen_args=(-G Ninja)
+    fi
+    "$cmake_bin" -S "$repo" -B "$repo/build/arm64" "${gen_args[@]}" \
+        -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
+        -DANDROID_ABI=arm64-v8a \
+        -DANDROID_PLATFORM=android-29 \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384"
+    "$cmake_bin" --build "$repo/build/arm64" --target RSBR -j"$(nproc)"
+fi
+
+built_so="$repo/build/arm64/libRSBR.so"
+[[ -f $built_so ]] || die "missing compiled library: $built_so"
+
+llvm_strip=$(find "$ndk/toolchains/llvm/prebuilt" -maxdepth 3 -name llvm-strip -print -quit)
+[[ -x $llvm_strip ]] || die "llvm-strip not found in $ndk"
+"$llvm_strip" --strip-unneeded -o "$work/libRSBR.arm64.so" "$built_so"
+
+mkdir -p "$work/manifest_in" "$work/patched"
+unzip -q -o "$work/original.apk" AndroidManifest.xml classes.dex -d "$work/manifest_in"
+python3 -I "$repo/tools/patch_manifest.py" "$work/manifest_in/AndroidManifest.xml" "$work/patched/AndroidManifest.xml" 3.0
+python3 -I "$repo/tools/patch_dex.py" "$work/manifest_in/classes.dex" "$work/patched/classes.dex"
+python3 -I "$repo/tools/repack.py" "$work/original.apk" "$work/libRSBR.arm64.so" "$work/libRSBR_arm32.so" "$work/unsigned.apk" arm64-v8a "$work/patched"
+
+if [[ -n $lib64 ]]; then
+    LD_LIBRARY_PATH="$lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$zipalign" -f -P 16 4 "$work/unsigned.apk" "$work/aligned.apk"
+else
+    "$zipalign" -f -P 16 4 "$work/unsigned.apk" "$work/aligned.apk"
+fi
+
+if [[ ! -f $keystore ]]; then
+    mkdir -p "$(dirname "$keystore")"
+    keytool -genkeypair -keystore "$keystore" -storetype PKCS12 -alias rsbr64 \
+        -keyalg RSA -keysize 2048 -validity 36500 \
+        -storepass android -keypass android -dname "CN=run-sackboy-run-tools" >/dev/null 2>&1
+fi
+
+mkdir -p "$(dirname "$out")"
+"$apksigner" sign --ks "$keystore" --ks-key-alias rsbr64 \
+    --ks-pass pass:android --key-pass pass:android \
+    --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+    --out "$out" "$work/aligned.apk"
+
+printf 'wrote %s\n' "$out"

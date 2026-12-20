@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install tooling
+        run: |
+          curl -fsSL -o shfmt https://github.com/mvdan/sh/releases/download/v3.14.0/shfmt_v3.14.0_linux_amd64
+          sudo install shfmt /usr/local/bin/
+
+      - name: Shell
+        run: |
+          sh -n install
+          shellcheck install bin/* tests/*
+          shfmt -d -i 4 -ci -bn install bin/* tests/*
+
+      - name: Prettier
+        run: npx --yes prettier@3.9.6 --check .
+
+      - name: Test
+        run: |
+          ./install --help >/dev/null
+          tests/run-sackboy-run-build
+          tmp=$(mktemp -d)
+          HOME="$tmp" ./install >/dev/null
+          test -x "$tmp/.local/bin/run-sackboy-run-build"
+          test -x "$tmp/.local/bin/run-sackboy-run-install"
+          HOME="$tmp" ./install --remove
+          test ! -e "$tmp/.local/bin/run-sackboy-run-build"
+          test ! -e "$tmp/.local/bin/run-sackboy-run-install"
