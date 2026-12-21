@@ -100,6 +100,8 @@ fi
 adb_bin=$(find_adb)
 adb_args=()
 [[ -n $serial ]] && adb_args+=(-s "$serial")
+# an idle adb server can make sound crackle on some computers: stop the one this run starts
+pgrep -x adb >/dev/null || trap '"$adb_bin" kill-server >/dev/null 2>&1 || true' EXIT
 
 if ! "$adb_bin" "${adb_args[@]}" install -r --user 0 "$apk" 2>/dev/null; then
     "$adb_bin" "${adb_args[@]}" install -r --user 0 --bypass-low-target-sdk-block "$apk"
