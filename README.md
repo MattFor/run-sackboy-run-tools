@@ -5,7 +5,7 @@
 
 Linux build and Android installer for the ARM64 port of Run Sackboy! Run!.
 
-<!-- TODO before the first release: add a screenshot from the phone -->
+![Run Sackboy! Run! on a 64-bit Android phone: the title screen, a run through the garden, a run into Avalonia, and the shop](docs/images/showcase.png)
 
 ## Features
 
