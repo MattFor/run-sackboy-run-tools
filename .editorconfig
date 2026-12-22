@@ -11,6 +11,12 @@ indent_size = 4
 [*.{lua,json,jsonc,json5,yml,yaml,toml,md}]
 indent_size = 2
 
+[*.py]
+indent_style = tab
+
+[*.patch]
+trim_trailing_whitespace = false
+
 [*.md]
 trim_trailing_whitespace = false
 

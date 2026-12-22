@@ -1,0 +1,63 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 05fe9af..7694883 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -24,6 +24,7 @@ add_library(zbcore STATIC
+     src/elf_loader.cpp
+     src/runtime.cpp
+     src/game/frame_rate.cpp
++    src/game/port.cpp
+     src/hle/hle_libc.cpp
+     src/hle/hle_math.cpp
+     src/hle/hle_cxx.cpp
+diff --git a/src/android/android_glue.cpp b/src/android/android_glue.cpp
+index 5006d94..ecbb09b 100644
+--- a/src/android/android_glue.cpp
++++ b/src/android/android_glue.cpp
+@@ -20,6 +20,7 @@
+ 
+ #include "../elf_loader.h"
+ #include "../game/frame_rate.h"
++#include "../game/port.h"
+ #include "../hle/hle.h"
+ #include "../jni/jni_bridge.h"
+ #include "../mem.h"
+@@ -524,6 +525,7 @@ bool read_game_image(AAssetManager* assets, std::vector<u8>* out) {
+ void load_game(JNIEnv* env, AAssetManager* assets) {
+     std::vector<u8> image;
+     if (!read_game_image(assets, &image)) fatal("the ARM32 game library is missing from the APK");
++    game::install_patches();
+     jni::NativeFrame frame(env);
+     elf::Module* m = runtime::load_library("libRSBR.so", image.data(), image.size());
+     jni::register_generated_natives();
+@@ -620,6 +622,8 @@ void on_create(ANativeActivity* a, void* saved, size_t saved_size) {
+         load_game(a->env, a->assetManager);
+     });
+ 
++    game::attach_obbs(a->assetManager);
++
+     jni::NativeFrame frame(a->env);
+     gaddr act = mem::gcalloc(1, 40);
+     gaddr cbs = mem::gcalloc(16, 4);
+diff --git a/src/hle/hle_stdio.cpp b/src/hle/hle_stdio.cpp
+index 0d0b905..75c0a4c 100644
+--- a/src/hle/hle_stdio.cpp
++++ b/src/hle/hle_stdio.cpp
+@@ -6,6 +6,7 @@
+ #include <mutex>
+ #include <unordered_map>
+ 
++#include "../game/port.h"
+ #include "../mem.h"
+ #include "hle.h"
+ 
+@@ -564,7 +565,8 @@ FILE* need_file(JitCtx& j, gaddr gf) {
+ }
+ 
+ gaddr s_fopen(JitCtx& j, gcstr path, gcstr mode) {
+-    FILE* f = fopen(path, mode);
++    FILE* f = game::open_obb(path);
++    if (!f) f = fopen(path, mode);
+     ZLOGD("fopen(%s, %s) -> %p", path.get(), mode.get(), f);
+     if (!f) {
+         sync_errno(j);

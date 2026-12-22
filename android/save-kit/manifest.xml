@@ -1,0 +1,4 @@
+<!-- Inside <application>. Replace PACKAGE with the package name. -->
+<provider android:name="port.saves.SaveStart" android:authorities="PACKAGE.saves.start" android:exported="false" android:initOrder="1000" />
+<provider android:name="port.saves.SaveProvider" android:authorities="PACKAGE.saves" android:exported="true" android:permission="android.permission.DUMP" android:process=":saves" />
+<activity android:name="port.saves.SaveActivity" android:exported="false" android:process=":saves" android:taskAffinity="PACKAGE.saves" android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|fontScale|locale|layoutDirection" />

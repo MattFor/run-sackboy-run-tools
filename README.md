@@ -3,23 +3,27 @@
 [![CI](https://github.com/MattFor/run-sackboy-run-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/MattFor/run-sackboy-run-tools/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Linux build and Android installer for the ARM64 port of Run Sackboy! Run!.
+Rebuild Run Sackboy! Run! from your own copy as one app for 64-bit Android phones.
 
-![Run Sackboy! Run! on a 64-bit Android phone: the title screen, a run through the garden, a run into Avalonia, and the shop](docs/images/showcase.png)
+![Four views of the game at the shape of a phone screen: the title page, a run, the sticker album and the shop](docs/images/showcase.png)
+
+The game is by Firesprite and PlayStation Mobile. It left Google Play and has only 32-bit code, which new phones do not run. This recipe builds on [run-sackboy-run-arm64](https://github.com/KLM-corporation/run-sackboy-run-arm64) by KLM-corporation, which runs that code on a 64-bit phone.
 
 ## Features
 
-- Build `Sackboy_Run_arm64.apk` on Linux from [KLM-corporation/run-sackboy-run-arm64](https://github.com/KLM-corporation/run-sackboy-run-arm64) (upstream ships Windows scripts only).
-- Compile `libRSBR.so` for `arm64-v8a` with 16 KB page alignment (`-Wl,-z,max-page-size=16384`), strip it, apply manifest and `TelephonyManager.getDeviceId()` fixes, align, and sign.
-- Keep one signing key in `~/.local/share/run-sackboy-run-tools/key.jks` so later builds update in place without losing progress.
-- Verify both original OBB files by SHA-256 and install the APK and OBBs to user 0 with `run-sackboy-run-install`.
-- The repository holds no game files.
+- One APK holds the game and its data. There are no OBB files to copy.
+- The picture fills the whole screen, also beside the camera.
+- The store works offline and costs nothing, because the publisher closed it.
+- Choose the player name that the game shows.
+- Hold the icon of the game for **Back up save** and **Restore save**.
+- A new build installs over the old one and keeps your progress.
 
 ## Requirements
 
-- Linux with `bash`, `python3`, `unzip`, `cmake`, Android NDK, JDK (`keytool`), Android build-tools (`zipalign`, `apksigner`), and `adb`
-- A clone of [KLM-corporation/run-sackboy-run-arm64](https://github.com/KLM-corporation/run-sackboy-run-arm64)
-- Your own Sony-signed copy of `com.playstation.runsackboyrun` v1.0.4 (`42`) and its two OBB files (`main.25` and `patch.42`)
+- Your own `com.playstation.runsackboyrun` 1.0.4 and its two OBB files
+- An ARM64 phone with Android 12 or newer
+- Linux with `git`, `unzip`, `python3` and JDK 17
+- Android SDK: platform 35, build-tools 36.0.0, CMake 3.22.1 and NDK r27
 
 ## Install
 
@@ -29,16 +33,17 @@ cd run-sackboy-run-tools
 ./install
 ```
 
-`./install` links `run-sackboy-run-build` and `run-sackboy-run-install` into `~/.local/bin`. Keep the clone: the links point into it.
+`./install` links `run-sackboy-run-build` into `~/.local/bin`. Keep the clone: the link points into it.
 
 ## Usage
 
 ```sh
-run-sackboy-run-build --repo ./run-sackboy-run-arm64 --game ./com.playstation.runsackboyrun_1.0.4.apk --out ./Sackboy_Run_arm64.apk
-run-sackboy-run-install ./Sackboy_Run_arm64.apk ./main.25.com.playstation.runsackboyrun.obb ./patch.42.com.playstation.runsackboyrun.obb
+export ANDROID_HOME=~/Android/Sdk
+run-sackboy-run-build com.playstation.runsackboyrun_1.0.4.apk obb-folder run-sackboy-run.apk
+adb install -r run-sackboy-run.apk
 ```
 
-[docs/details.md](docs/details.md) lists the verified file digests, manifest and DEX patches, and offline behaviour.
+The APK holds the game, so keep it for yourself. [docs/details.md](docs/details.md) has the checksums of the original files, the options and what the recipe changes.
 
 ## Removal
 
@@ -46,7 +51,7 @@ run-sackboy-run-install ./Sackboy_Run_arm64.apk ./main.25.com.playstation.runsac
 ./install --remove
 ```
 
-This removes the links. The signing key stays in `~/.local/share/run-sackboy-run-tools`.
+This removes the link. The signing key stays in `~/.local/share/run-sackboy-run-tools`, and the build folder in `~/.cache/run-sackboy-run-tools`.
 
 ## License
 
